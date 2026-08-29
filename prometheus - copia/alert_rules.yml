@@ -1,0 +1,136 @@
+# Edge Observer — Prometheus alerting rules
+# Load with: rule_files: ["alert_rules.yml"] in prometheus.yml
+#
+# Requires metrics exposed at /metrics (make metrics → :9100)
+
+groups:
+  - name: edge-observer-saturation
+    interval: 15s
+    rules:
+      # 1. Saturation / outbreak (application-layer DoS-like pattern)
+      - alert: EdgeObserverSaturation
+        expr: edge_observer_saturation_alert == 1
+        for: 1m
+        labels:
+          severity: warning
+          component: edge-observer
+        annotations:
+          summary: "Saturación detectada en flota de agentes"
+          description: >-
+            Alerta de saturación activa más de 1 minuto.
+            Agentes en CONFLICTO/fricción alta o tasa de eventos elevada.
+            Revisar edge_observer_agents_in_conflicto y edge_observer_conflicto_fraction.
+
+      - alert: EdgeObserverSaturationCritical
+        expr: edge_observer_saturation_alert == 1
+        for: 5m
+        labels:
+          severity: critical
+          component: edge-observer
+        annotations:
+          summary: "Saturación persistente (5m+)"
+          description: >-
+            La saturación no se ha resuelto en 5 minutos.
+            Considerar degradación forzada o bloqueo de ingreso.
+
+  - name: edge-observer-regime
+    interval: 15s
+    rules:
+      # 2. Too many agents stuck in CONFLICTO
+      - alert: EdgeObserverManyAgentsInConflicto
+        expr: count(edge_observer_agent_regime == 2) >= 3
+        for: 2m
+        labels:
+          severity: warning
+          component: edge-observer
+        annotations:
+          summary: "≥3 agentes en régimen CONFLICTO"
+          description: >-
+            {{ $value }} agentes reportan regime=CONFLICTO de forma sostenida.
+            Posible degradación en cascada.
+
+      # 3. High CONFLICTO fraction in sliding window
+      - alert: EdgeObserverHighConflictoFraction
+        expr: edge_observer_conflicto_fraction >= 0.4
+        for: 2m
+        labels:
+          severity: warning
+          component: edge-observer
+        annotations:
+          summary: "Fracción CONFLICTO ≥ 40%"
+          description: >-
+            El {{ $value | humanizePercentage }} de observaciones en la ventana
+            están en CONFLICTO.
+
+  - name: edge-observer-agent-health
+    interval: 30s
+    rules:
+      # 4. Single agent with sustained high friction
+      - alert: EdgeObserverAgentHighFriction
+        expr: edge_observer_agent_friction > 0.6
+        for: 3m
+        labels:
+          severity: warning
+          component: edge-observer
+        annotations:
+          summary: "Agente {{ $labels.agent_id }} con fricción alta"
+          description: >-
+            Fricción SWAR = {{ $value | humanize }} durante más de 3 minutos.
+
+      # 5. Low success rate
+      - alert: EdgeObserverAgentLowSuccessRate
+        expr: edge_observer_agent_success_rate < 0.7 and edge_observer_agent_events_total > 10
+        for: 5m
+        labels:
+          severity: warning
+          component: edge-observer
+        annotations:
+          summary: "Agente {{ $labels.agent_id }} con success_rate bajo"
+          description: >-
+            success_rate = {{ $value | humanizePercentage }}
+            (mínimo 10 eventos observados).
+
+      # 6. Elevated error rate (needs rate of counters)
+      - alert: EdgeObserverAgentHighErrorRate
+        expr: |
+          (
+            rate(edge_observer_agent_errors_total[5m])
+            / clamp_min(rate(edge_observer_agent_events_total[5m]), 0.001)
+          ) > 0.3
+        for: 5m
+        labels:
+          severity: warning
+          component: edge-observer
+        annotations:
+          summary: "Agente {{ $labels.agent_id }} con alta tasa de errores"
+          description: >-
+            Más del 30% de eventos recientes reportan errores.
+
+  - name: edge-observer-performance
+    interval: 30s
+    rules:
+      # 7. Sensor latency spike (p99-style via histogram)
+      - alert: EdgeObserverSensorLatencyHigh
+        expr: |
+          histogram_quantile(0.99, rate(edge_observer_sensor_latency_seconds_bucket[5m])) > 0.01
+        for: 5m
+        labels:
+          severity: warning
+          component: edge-observer
+        annotations:
+          summary: "Latencia del sensor SWAR elevada (p99 > 10ms)"
+          description: >-
+            p99 sensor latency = {{ $value | humanizeDuration }}.
+            Revisar carga del host o contención del GIL/workers.
+
+      # 8. Fleet throughput collapse (optional — tune to your baseline)
+      # Uncomment and set a sensible floor for your environment.
+      # - alert: EdgeObserverThroughputDrop
+      #   expr: edge_observer_fleet_events_per_second < 0.1 and edge_observer_fleet_active_agents > 0
+      #   for: 10m
+      #   labels:
+      #     severity: info
+      #     component: edge-observer
+      #   annotations:
+      #     summary: "Throughput de flota muy bajo"
+      #     description: "Casi no hay eventos; posible fallo de ingesta."

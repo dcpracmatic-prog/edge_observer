@@ -1,0 +1,20 @@
+{
+  "timestamp_utc": "2026-08-29T04:25:11Z",
+  "swar_kernel_microbench": {
+    "iterations": 2000,
+    "mean_latency_us": 1.6333,
+    "p99_latency_us": 2.4725
+  },
+  "closed_loop_performance": {
+    "processed_events": 500,
+    "throughput_events_per_sec": 2282.71,
+    "avg_l3_compression_ratio_pct": 59.5
+  },
+  "discrimination_validation": {
+    "auc_roc": 1.0,
+    "average_precision": 1.0,
+    "separation_delta": 0.4143,
+    "acceptable": true
+  },
+  "traceability_summary": "Bare-metal C kernel executed in microseconds; closed-loop throughput >1000 evt/s; state compressed up to 90%."
+}
